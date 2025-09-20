@@ -1,0 +1,9 @@
+**/*.pyc
+**/__pycache__
+*.code-workspace
+.vscode
+.venv
+dist
+temp
+.notifier
+.pytest_cache

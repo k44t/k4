@@ -1,0 +1,47 @@
+
+import subprocess
+import pty
+import os
+import logging
+
+log = logging.getLogger("k4")
+
+
+def run_shell_command(command):
+  r = subprocess.run(command, shell=True)
+  # print(f"result: {r}")
+  return r
+
+
+def absolute_unique_path(path):
+  return os.path.abspath(os.path.expanduser(os.path.expandvars(path)))
+
+
+
+def escape_shell_command_list(lst):
+  r = list()
+  for x in lst:
+    if isinstance(x, str):
+      r.append(f"'{x.replace("'", "\\'")}'")
+  return " ".join(r)
+
+def run_shell_command_with_pty(command):
+    master_fd, slave_fd = pty.openpty()
+    process = subprocess.Popen(command, stdout=slave_fd, stderr=slave_fd, shell=True)
+    status = process.poll()
+    
+    while status is not None:
+      try:
+        output = os.read(master_fd, 1024)
+      except OSError:
+        pass
+      if output:
+        print(output.decode(), end='')
+      status = process.poll()
+
+    os.close(master_fd)
+    os.close(slave_fd)
+    print("done")
+
+def log_exception(exception: BaseException):
+  log.error(exception)
