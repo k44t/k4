@@ -3,8 +3,11 @@ import subprocess
 import pty
 import os
 import logging
+import secrets
+import time
+import uuid
 
-log = logging.getLogger("k4")
+log = logging.getLogger("amc")
 
 
 def run_shell_command(command):
@@ -47,3 +50,11 @@ def run_shell_command_with_pty(command, print_command=False):
 
 def log_exception(exception: BaseException):
   log.error(exception)
+
+
+def make_uuidv7():
+  timestamp_ms = time.time_ns() // 1_000_000
+  rand_a = secrets.randbits(12)
+  rand_b = secrets.randbits(62)
+  value = (timestamp_ms << 80) | (0x7 << 76) | (rand_a << 64) | (0b10 << 62) | rand_b
+  return str(uuid.UUID(int=value))

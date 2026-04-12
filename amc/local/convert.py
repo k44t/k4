@@ -8,7 +8,7 @@ import re
 from ..util import *
 
 def add_command(subparsers):
-  cmd = subparsers.add_parser("convert", help="batch convert image/video files")
+  cmd = subparsers.add_parser("convert", help="batch convert image/video files", description="Batch-convert files discovered by regex. The source regex is matched against the full path yielded during recursive traversal, which normally starts with `./`.")
   cmd.add_argument("--source", required=True, help="a regular expression matching the whole path of the source file (the path always starts with `./`)")
   cmd.add_argument("--target", required=True, help="the full target path. Use back references to the source path have the output file be in the same directory is the input file")
   cmd.add_argument("--video", action="store_true", help="whether the conversion is working on video rather than image")

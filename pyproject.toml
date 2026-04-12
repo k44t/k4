@@ -1,5 +1,5 @@
 [project]
-name = "k44net"
+name = "amc"
 description = ""
 authors = [
   {name = "devvythelopper"}
@@ -10,13 +10,13 @@ dynamic = ["version"]
 version = "0.0.0"
 
 [project.scripts]
-k4 = "k4.__main__:main"
+amc = "amc.__main__:main"
 
 
 
 [tool.poetry]
 packages = [
-  { include = "k4" }
+  { include = "amc" }
 ]
 
 [tool.poetry.dependencies]
