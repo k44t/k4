@@ -70,22 +70,35 @@ def _common_parent(paths):
   return None
 
 
-def _container_name(paths, parent):
+def _derived_group_path(paths, parent, suffix="", default_prefix="new_folder", explicit_name=None, include_extension=True):
+  if explicit_name is not None:
+    if explicit_name == "":
+      raise ValueError("target name must not be empty")
+    if os.path.basename(explicit_name) != explicit_name:
+      raise ValueError(f"target name must be a single path component: {explicit_name}")
+    return os.path.join(parent, f"{explicit_name}{suffix}")
+
   names = [os.path.basename(path) for path in paths]
+  if not include_extension:
+    names = [os.path.splitext(name)[0] for name in names]
 
   if len(names) == 1:
-    return os.path.join(parent, f"{names[0]}.amc")
+    return os.path.join(parent, f"{names[0]}{suffix}")
 
   prefix = os.path.commonprefix(names).rstrip(" ._-")
   if prefix:
-    return os.path.join(parent, f"{prefix}.amc")
+    return os.path.join(parent, f"{prefix}{suffix}")
 
   index = 1
   while True:
-    candidate = os.path.join(parent, f"new_container{index}.amc")
+    candidate = os.path.join(parent, f"{default_prefix}{index}{suffix}")
     if not os.path.exists(candidate):
       return candidate
     index += 1
+
+
+def _container_name(paths, parent):
+  return _derived_group_path(paths, parent, suffix=".amc", default_prefix="new_container", include_extension=True)
 
 
 def _default_original_name(container_path):

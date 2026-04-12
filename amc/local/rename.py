@@ -20,7 +20,7 @@ def add_command(subparsers):
   cmd.add_argument("--container", action="store_true", help="include container directories as rename candidates. In this mode, traversal does not descend into container contents, so files inside containers are never renamed by this command. Regular files outside containers are still eligible.")
   cmd.add_argument("--container-only", action="store_true", help="implies --container and restricts candidates to container directories only. No regular files are considered.")
   cmd.add_argument("--overwrite", action="store_true", help="allow an existing target path to be replaced; otherwise rename errors on existing targets")
-  cmd.add_argument("--prompt", action="store_true", help="show a zenity rename dialog for the provided --path values and perform exact-path renames")
+  cmd.add_argument("--prompt", action="store_true", help="show a GUI rename dialog for the provided --path values and perform exact-path renames")
   cmd.add_argument("--path", dest="paths", action="append", default=[], help="with --prompt, a selected path to rename; may be provided multiple times")
   cmd.add_argument("--sanitize-name", action="store_true", help="sanitize only the resulting filename by replacing `\\` with `＼` and `/` with `／` and `:` with `꞉` and `*` with `＊` and `?` with `？` and `\"` with `＂` and `<` with `＜` and `>` with `＞` and `|` with `｜`, and removing null characters (using `kpyutils.sanitize_filename` / `kpyutils.unsanitize_filename`)")
   cmd.add_argument("--sanitize-path", action="store_true", help="sanitize the full resulting target string before path handling by replacing `\\` with `＼` and `/` with `／` and `:` with `꞉` and `*` with `＊` and `?` with `？` and `\"` with `＂` and `<` with `＜` and `>` with `＞` and `|` with `｜`, and removing null characters (using `kpyutils.sanitize_filename` / `kpyutils.unsanitize_filename`)")
@@ -259,19 +259,31 @@ def _iter_rename_candidates(root_path, include_containers=False, include_files=T
         yield os.path.join(current_root, filename), False
 
 
-def _prompt_rename_dialog(count):
-  if shutil.which("zenity") is None:
-    raise ValueError("zenity is not installed")
+def _prompt_rename_dialog(paths):
+  if shutil.which("yad") is None:
+    raise ValueError("yad is not installed")
+
+  count = len(paths)
+  current_name = os.path.basename(paths[0]) if count == 1 else ""
+  message = f"Rename {count} selected item(s)"
 
   result = subprocess.run([
-    "zenity",
-    "--forms",
+    "yad",
+    "--form",
     "--title=AMC rename",
-    f"--text=Rename {count} selected item(s)",
+    "--button=Commit:0",
+    "--button=Cancel:1",
+    "--width=760",
+    "--columns=1",
+    "--focus-field=1",
+    f"--text={message}",
     "--separator=\n",
-    "--add-entry=New name / replacement",
-    "--add-entry=Match regex (used when regex mode is enabled)",
-    "--add-checkbox=Regex mode",
+    "--field=New name",
+    "--field=Use regex:CHK",
+    "--field=Regex pattern",
+    current_name,
+    "FALSE",
+    "",
   ], capture_output=True, text=True)
   if result.returncode != 0:
     stderr = result.stderr.strip()
@@ -282,7 +294,8 @@ def _prompt_rename_dialog(count):
   values = result.stdout.rstrip("\n").split("\n")
   while len(values) < 3:
     values.append("")
-  return values[0], values[1], values[2].strip().lower() == "true"
+  regex_mode = values[1].strip().lower() in ("yes", "true", "1", "on")
+  return values[0], values[2], regex_mode
 
 
 def _rename_exact_path(path, new_name, commit=True, overwrite=False, sanitize_name=False, sanitize_path=False):
@@ -304,7 +317,7 @@ def _rename_prompt_paths(args):
   if not args.paths:
     raise ValueError("--prompt requires at least one --path")
 
-  data = _prompt_rename_dialog(len(args.paths))
+  data = _prompt_rename_dialog(args.paths)
   if data is None:
     return 0
 

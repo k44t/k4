@@ -16,6 +16,8 @@ class AmcAccels(GObject.GObject, Nautilus.MenuProvider):
       return ["app.amc-open"]
     if suffix == "OpenMetadataEditorPath":
       return ["app.amc-open-metadata-editor"]
+    if suffix == "TrashPath":
+      return ["app.amc-trash"]
     return []
 
   def _install_accels(self):
@@ -25,13 +27,16 @@ class AmcAccels(GObject.GObject, Nautilus.MenuProvider):
 
     open_actions = self._action_candidates("OpenPath")
     metadata_actions = self._action_candidates("OpenMetadataEditorPath")
+    trash_actions = self._action_candidates("TrashPath")
 
     for action in open_actions:
       app.set_accels_for_action(action, ["<Control><Alt>o"])
     for action in metadata_actions:
       app.set_accels_for_action(action, ["<Control><Alt>m"])
+    for action in trash_actions:
+      app.set_accels_for_action(action, ["Delete"])
 
-    print("AMC accels configured:", app.get_actions_for_accel("<Control><Alt>o"), app.get_actions_for_accel("<Control><Alt>m"))
+    print("AMC accels configured:", app.get_actions_for_accel("<Control><Alt>o"), app.get_actions_for_accel("<Control><Alt>m"), app.get_actions_for_accel("Delete"))
     return False
 
   def get_file_items(self, files):

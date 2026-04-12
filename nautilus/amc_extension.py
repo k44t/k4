@@ -72,6 +72,10 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
     metadata_action.connect("activate", cls._activate_open_metadata_editor_action)
     app.add_action(metadata_action)
 
+    trash_action = Gio.SimpleAction.new("amc-trash", None)
+    trash_action.connect("activate", cls._activate_trash_action)
+    app.add_action(trash_action)
+
     cls._actions_registered = True
 
   @classmethod
@@ -122,6 +126,15 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
       return
     print(f"AMC open-metadata-editor action: {path}")
     cls._run_amc_command(["amc", "--gui", "open-metadata-editor", path], title="AMC open-metadata-editor failed")
+
+  @classmethod
+  def _activate_trash_action(cls, action, parameter):
+    paths = cls._current_open_paths()
+    if not paths:
+      cls._show_error("AMC trash failed", "No current path is selected.")
+      return
+    print(f"AMC trash action: {', '.join(paths)}")
+    cls._run_amc_command(["amc", "--gui", "trash", *paths], title="AMC trash failed")
 
   @staticmethod
   def _show_error(title, message):
@@ -322,6 +335,17 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
       paths.append(path)
     return paths
 
+  def _folderize_paths_from_selection(self, files):
+    if not files:
+      return None
+    paths = []
+    for file_info in files:
+      path = self._local_path(file_info)
+      if path is None:
+        return None
+      paths.append(path)
+    return paths
+
   def _local_paths_from_selection(self, files):
     if not files:
       return None
@@ -345,12 +369,20 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
     print(f"AMC containerize: {', '.join(paths)}")
     self._run_amc_command(["amc", "--gui", "containerize", "--commit", *paths], title="AMC containerize failed")
 
+  def _run_amc_folderize(self, menu, paths):
+    print(f"AMC folderize: {', '.join(paths)}")
+    self._run_amc_command(["amc", "--gui", "folderize", *paths], title="AMC folderize failed")
+
   def _run_amc_rename(self, menu, paths):
     print(f"AMC rename requested: {', '.join(paths)}")
     command = ["amc", "--gui", "rename", "--prompt", "--commit"]
     for path in paths:
       command.extend(["--path", path])
     self._run_amc_command(command, title="AMC rename failed")
+
+  def _run_amc_trash(self, menu, paths):
+    print(f"AMC trash: {', '.join(paths)}")
+    self._run_amc_command(["amc", "--gui", "trash", *paths], title="AMC trash failed")
 
   def get_file_items(self, files):
     self._set_file_context(files)
@@ -365,6 +397,14 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
       )
       rename_item.connect("activate", self._run_amc_rename, rename_paths)
       items.append(rename_item)
+
+      trash_item = Nautilus.MenuItem(
+        name="AmcMenuExtension::TrashPaths",
+        label="AMC trash",
+        tip="Move selected items to trash using AMC",
+      )
+      trash_item.connect("activate", self._run_amc_trash, rename_paths)
+      items.append(trash_item)
 
     open_paths = self._local_paths_from_selection(files)
     if open_paths is not None:
@@ -398,6 +438,16 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
       )
       containerize_item.connect("activate", self._run_amc_containerize, containerize_paths)
       items.append(containerize_item)
+
+    folderize_paths = self._folderize_paths_from_selection(files)
+    if folderize_paths is not None:
+      folderize_item = Nautilus.MenuItem(
+        name="AmcMenuExtension::FolderizeFiles",
+        label="AMC folderize",
+        tip="Move selected files or directories into a new folder",
+      )
+      folderize_item.connect("activate", self._run_amc_folderize, folderize_paths)
+      items.append(folderize_item)
 
     return items
 

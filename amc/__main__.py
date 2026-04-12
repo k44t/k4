@@ -1,6 +1,6 @@
 
 
-from .local import image, convert, containers, rename
+from .local import image, convert, containers, folderize, rename, trash
 import argparse
 import shutil
 import subprocess
@@ -30,7 +30,9 @@ def main(args=None):
   containers.add_open_command(root_subs)
   containers.add_create_list_command(root_subs)
   containers.add_open_metadata_editor_command(root_subs)
+  folderize.add_command(root_subs)
   rename.add_command(root_subs)
+  trash.add_command(root_subs)
 
   parsed_args = root_parser.parse_args(args=args)
   try:
