@@ -9,12 +9,14 @@ requires-python = ">=3.9"
 dynamic = ["version"]
 version = "0.0.0"
 
+[project.scripts]
+k4 = "k4.__main__:main"
+
 
 
 [tool.poetry]
 packages = [
-  { include = "kpyutils" },
-  { include = "k44net" }
+  { include = "k4" }
 ]
 
 [tool.poetry.dependencies]
@@ -29,7 +31,7 @@ pyinfra = ">= 3.5"
 systemd = ["cysystemd"]
 
 [tool.poetry.group.dev.dependencies]
-# kpyutils = { path = "../kpyutils", develop = true }
+kpyutils = { path = "../kpyutils", develop = true }
 debugpy = ">=1.8.14"
 pytest = ">=8.3.5"
 # argparse-manpage = { path = "../argparse-manpage", develop = true } # "^4.7"

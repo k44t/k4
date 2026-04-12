@@ -25,7 +25,9 @@ def escape_shell_command_list(lst):
       r.append(f"'{x.replace("'", "\\'")}'")
   return " ".join(r)
 
-def run_shell_command_with_pty(command):
+def run_shell_command_with_pty(command, print_command=False):
+    if print_command:
+      print(f"command: {command}")
     master_fd, slave_fd = pty.openpty()
     process = subprocess.Popen(command, stdout=slave_fd, stderr=slave_fd, shell=True)
     status = process.poll()

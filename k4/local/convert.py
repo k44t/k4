@@ -8,13 +8,15 @@ import re
 from ..util import *
 
 def add_command(subparsers):
-  cmd = subparsers.add_parser("convert")
+  cmd = subparsers.add_parser("convert", help="batch convert image/video files")
   cmd.add_argument("--source", required=True, help="a regular expression matching the whole path of the source file (the path always starts with `./`)")
   cmd.add_argument("--target", required=True, help="the full target path. Use back references to the source path have the output file be in the same directory is the input file")
+  cmd.add_argument("--video", action="store_true", help="whether the conversion is working on video rather than image")
   cmd.add_argument("--create-dirs", action="store_true", help="whether directories should be created accourding to target.")
   cmd.add_argument("--overwrite", action="store_true", help="whether conversion is allowed to overwrite existing files")
   cmd.add_argument("--ppi", default=None, help="the desired ppi as an integer")
-  cmd.add_argument("--resize", default=None, help="the desired size in % (i.e. `15%`)")
+  cmd.add_argument("--resize", default=None, help="the desired size in % (i.e. `15%`) or in pixels (i.e. 160x120)")
+  cmd.add_argument("--ratio", default=None, help="the desired aspect ratio (i.e. `16:9`)")
   cmd.add_argument("--commit", action="store_true", help="actually run the conversion")
   cmd.add_argument("--case-insensitive", action="store_true", help="whether the source pattern should match case insensitive")
   cmd.add_argument("--delete-original", action="store_true", help="whether to delete the original file after the conversion (unless the converted file has the same path)")
@@ -56,27 +58,40 @@ def batch_process(source_pattern, target_pattern, process, overwrite=False, crea
 
 
 def run_convert(src, tgt, args):
-  command = ["magick"]
-  command.append(src)
-  if args.ppi:
-    command.extend(["-units", "PixelsPerInch", "-density", args.ppi])
-  if args.resize:
-    command.extend(["-resize", args.resize])
-  command.append(tgt)
+  if args.video:
+    command = ["ffmpeg"]
+    command.extend(["-i", src, "-c:a", "copy"])
+
+    if args.ratio:
+      command.extend(["-vf", f"scale=ih*{args.ratio.replace(":", "/")}:ih,setsar=1", tgt])
+    
+    if args.resize:
+      command.extend(["-vf", f"scale={args.resize.replace("x", ":")},setsar=1"])
+    if args.ppi:
+      raise ValueError("--ppi argument not implemented for videos")
+  else:
+    command = ["magick"]
+    command.append(src)
+    if args.ppi:
+      command.extend(["-units", "PixelsPerInch", "-density", args.ppi])
+    if args.resize:
+      command.extend(["-resize", args.resize])
+    command.append(tgt)
+  
   command = escape_shell_command_list(command)
-  print(f"  running command: {command}")
+  print(f"  command: {command}")
   if args.commit:
     result = run_shell_command(command)
-  if result.returncode == 0:
-    if args.delete_original:
-      src = absolute_unique_path(src)
-      tgt = absolute_unique_path(tgt)
-      if src != tgt:
-        print(f"  deleting original: {src}")
-        if args.commit:
-          os.remove(src)
-  else:
-    print(f"  ERROR: conversion failed: {result.returncode}")
+    if result.returncode == 0:
+      if args.delete_original:
+        src = absolute_unique_path(src)
+        tgt = absolute_unique_path(tgt)
+        if src != tgt:
+          print(f"  deleting original: {src}")
+          if args.commit:
+            os.remove(src)
+    else:
+      print(f"  ERROR: conversion failed: {result.returncode}")
 
 
 def convert(args):
