@@ -7,22 +7,22 @@ import json
 
 from kpyutils.files import sanitize_filename
 from kpyutils.tree import *
-from ..util import make_uuidv7
+from ..util import make_uuidv7, resolve_path, nearest_semi_root
 
 
-def add_command(subparsers):
+def add_command(subparsers, path_recursive_parent=None):
+  parents = [path_recursive_parent] if path_recursive_parent is not None else []
   cmd = subparsers.add_parser(
     "containerize",
+    parents=parents,
     help="create, open, rename, and manage .amc containers",
     description="Manage .amc container directories. Without mode flags, positional file arguments are wrapped into a new container. A single positional .amc directory is opened instead. With --recursive, positional arguments are regular expressions matched against the full discovered path.",
   )
   cmd.add_argument("--base", action="store_true", help="with --rename, replace only the basename and keep the matched file's extension")
-  cmd.add_argument("--directory", help="base directory for recursive traversal; without it, recursive paths start with `./`; with it, matching and printed paths start with exactly that directory path")
   cmd.add_argument("--dry-run", action="store_true", help="print planned actions without changing files; overrides --commit and also applies to non-recursive open, rename, set-meta, and container creation")
   cmd.add_argument("--overwrite", action="store_true", help="with --rename, allow an existing target file to be replaced; otherwise rename errors on existing targets")
   cmd.add_argument("--sanitize-name", action="store_true", help="with --rename, sanitize only the resulting filename by replacing `\\` with `＼` and `/` with `／` and `:` with `꞉` and `*` with `＊` and `?` with `？` and `\"` with `＂` and `<` with `＜` and `>` with `＞` and `|` with `｜`, and removing null characters (using `kpyutils.sanitize_filename` / `kpyutils.unsanitize_filename`)")
   cmd.add_argument("--sanitize-path", action="store_true", help="with --rename, sanitize the full resulting target string before path handling by replacing `\\` with `＼` and `/` with `／` and `:` with `꞉` and `*` with `＊` and `?` with `？` and `\"` with `＂` and `<` with `＜` and `>` with `＞` and `|` with `｜`, and removing null characters (using `kpyutils.sanitize_filename` / `kpyutils.unsanitize_filename`)")
-  cmd.add_argument("--recursive", action="store_true", help="apply by regex over a recursive file tree; source patterns are Python regular expressions; recursive mode is dry-run unless --commit is also given; for plain containerizing, each matched file is processed separately; for --rename, only files already inside .amc containers are eligible")
   cmd.add_argument("--commit", action="store_true", help="for recursive operations, actually perform changes; ignored when --dry-run is given")
   cmd.add_argument("--rename", nargs=2, metavar=("PATH", "NEW_NAME"), help="non-recursive: rename the main file in a container, or a specific file inside one; recursive: treat the two values as source-regex and target-pattern, where the source is a Python regular expression and the target is expanded with Python re.Match.expand() backreferences such as `\\1` or `\\g<name>`; in recursive mode the target applies only to the filename inside the current container and must not create subdirectories or move the file outside that container")
   cmd.add_argument("--set-meta", nargs=2, metavar=("KEY", "VALUE"), help="set one arbitrary `key:: value` pair in #amc.st for the target container")
@@ -34,19 +34,31 @@ def add_open_command(subparsers):
   cmd = subparsers.add_parser(
     "open",
     help="open files, directories, or .amc containers",
-    description="Open one or more paths with xdg-open. For .amc container directories, open the container main target. For .amcl.st files, read `KEY:: PATH` entries relative to the list file directory when PATH starts with `./`, or directly when PATH is absolute, and open each listed target.",
+    description="Open one or more paths with xdg-open. For .amc container directories, open the container main target. For .amcl.st files, read `KEY:: PATH` entries and resolve `./` relative to the list file directory, `.../` relative to the nearest semi-root (a directory containing `#semi-root.amc.st`, searched upward), and absolute paths directly.",
   )
   cmd.add_argument("paths", nargs="+", help="path(s) to open")
   cmd.set_defaults(func=open_paths)
+
+
+def add_goto_command(subparsers):
+  cmd = subparsers.add_parser(
+    "goto",
+    help="open containing locations for paths",
+    description="Open one or more containing locations with xdg-open. For .amc container directories, open the container directory itself. For directories, open the directory itself. For files, open the parent directory. For .amcl.st files, resolve list entries recursively and apply the same rule to each resolved target.",
+  )
+  cmd.add_argument("paths", nargs="+", help="path(s) or .amcl.st list(s) to resolve and open")
+  cmd.set_defaults(func=goto_paths)
 
 
 def add_create_list_command(subparsers):
   cmd = subparsers.add_parser(
     "create-list",
     help="create an .amcl.st list from ordered paths",
-    description="Create an .amcl.st list from the given paths in order. Each line is written as `KEY:: ./relative/path`, where KEY is the container uuidv7 for .amc containers and `-` for non-container paths. With --absolute, paths are written as absolute paths instead. Use --list-path to set the output file exactly, or --directory to choose the output directory while deriving the list filename like container creation. If neither is given, the current working directory is used for derived output.",
+    description="Create an .amcl.st list from the given paths in order. Each line is written as `KEY:: ./relative/path`, where KEY is the container uuidv7 for .amc containers and `-` for non-container paths. Input paths support semi-root resolution (`.../`), where a semi-root is a directory containing `#semi-root.amc.st` searched upward from the current anchor. With --absolute, paths are written as absolute paths instead. With --semi-rooted, paths are written as `.../relative/path` from the nearest semi-root. Use --list-path to set the output file exactly, or --directory to choose the output directory while deriving the list filename like container creation. If neither is given, the current working directory is used for derived output.",
   )
   cmd.add_argument("--absolute", action="store_true", help="write absolute paths in the list instead of ./relative/path entries")
+  cmd.add_argument("--semi-rooted", action="store_true", help="write paths as `.../relative/path` using nearest semi-root (directory containing `#semi-root.amc.st`)")
+  cmd.add_argument("--combine", action="store_true", help="treat positional inputs as a mix of paths and .amcl.st lists, and combine list entries plus direct paths into one output list")
   cmd.add_argument("--directory", help="directory in which the list should be created; must not be used together with --list-path")
   cmd.add_argument("--list-path", help="exact output path for the .amcl.st list file; must not be used together with --directory")
   cmd.add_argument("paths", nargs="+", help="ordered paths to include in the list")
@@ -275,17 +287,17 @@ def _read_aml_targets(list_path):
       path = path.strip()
       if key == "":
         raise ValueError(f"aml entry key must not be empty: {list_path}: {line}")
-      if path.startswith("./"):
-        target = os.path.normpath(os.path.join(base_dir, path))
+      if path.startswith("./") or path.startswith(".../"):
+        target = resolve_path(path, base_dir=base_dir)
         print(f"  list entry: {key} -> {target}")
         targets.append(target)
         continue
       if os.path.isabs(path):
-        target = os.path.normpath(path)
+        target = resolve_path(path, base_dir=base_dir)
         print(f"  list entry: {key} -> {target}")
         targets.append(target)
         continue
-      raise ValueError(f"aml entry paths must start with ./ or be absolute: {list_path}: {line}")
+      raise ValueError(f"aml entry paths must start with `./`, `.../` (semi-root), or be absolute: {list_path}: {line}")
   return targets
 
 
@@ -305,13 +317,25 @@ def _aml_relative_path(list_dir, target_path):
   return f"./{relative_path}"
 
 
-def _aml_entry_for_path(list_dir, path, absolute=False):
+def _aml_semi_rooted_path(target_path):
+  semi_root = nearest_semi_root(target_path)
+  if semi_root is None:
+    raise ValueError(f"path does not resolve to an existing semi-root: {target_path}")
+  relative_path = os.path.relpath(target_path, semi_root)
+  if relative_path == ".":
+    return ".../."
+  return f".../{relative_path}"
+
+
+def _aml_entry_for_path(list_dir, path, absolute=False, semi_rooted=False):
   absolute_path = os.path.normpath(os.path.abspath(path))
   key = "-"
   if _is_container_path(absolute_path):
     key = _container_uuidv7(absolute_path)
   if absolute:
     entry_path = absolute_path
+  elif semi_rooted:
+    entry_path = _aml_semi_rooted_path(absolute_path)
   else:
     entry_path = _aml_relative_path(list_dir, absolute_path)
   return f"{key}:: {entry_path}"
@@ -331,7 +355,42 @@ def _create_list_output_path(paths, directory=None, list_path=None):
   parent = os.path.abspath(directory) if directory else os.getcwd()
   if not os.path.isdir(parent):
     raise ValueError(f"list output directory is not a directory: {parent}")
-  return f"{_container_name(paths, parent)}.amcl.st"
+
+  list_base_path = _derived_group_path(paths, parent, suffix="", default_prefix="new_list", include_extension=True)
+  list_base_name = os.path.basename(list_base_path)
+  if list_base_name.endswith(".amcl.st"):
+    list_base_name = list_base_name[:-8]
+  if list_base_name.endswith(".amc"):
+    list_base_name = list_base_name[:-4]
+  return os.path.join(parent, f"{list_base_name}.amcl.st")
+
+
+def _combined_sources(paths):
+  expanded = []
+
+  def extend_from(path, active_lists=None):
+    if active_lists is None:
+      active_lists = set()
+
+    normalized = os.path.normpath(os.path.abspath(path))
+    if not os.path.exists(normalized):
+      raise ValueError(f"list source path does not exist: {normalized}")
+
+    if os.path.isfile(normalized) and normalized.endswith(".amcl.st"):
+      if normalized in active_lists:
+        raise ValueError(f"aml include cycle detected: {normalized}")
+      next_active_lists = set(active_lists)
+      next_active_lists.add(normalized)
+      for target in _read_aml_targets(normalized):
+        extend_from(target, active_lists=next_active_lists)
+      return
+
+    expanded.append(normalized)
+
+  for path in paths:
+    extend_from(path)
+
+  return expanded
 
 
 def _resolve_open_targets(source, active_lists=None):
@@ -360,6 +419,41 @@ def _resolve_open_targets(source, active_lists=None):
 
   print(f"resolved path: {source}")
   return [source]
+
+
+def _goto_target_for_path(source):
+  normalized = os.path.normpath(os.path.abspath(source))
+  if _is_container_path(normalized):
+    return normalized
+  if os.path.isdir(normalized):
+    return normalized
+  if os.path.isfile(normalized):
+    return os.path.dirname(normalized)
+  raise ValueError(f"goto path does not exist: {source}")
+
+
+def _resolve_goto_targets(source, active_lists=None):
+  if active_lists is None:
+    active_lists = set()
+
+  if not os.path.exists(source):
+    raise ValueError(f"goto path does not exist: {source}")
+
+  if os.path.isfile(source) and source.endswith(".amcl.st"):
+    normalized = os.path.normpath(os.path.abspath(source))
+    if normalized in active_lists:
+      raise ValueError(f"aml include cycle detected: {normalized}")
+    print(f"resolving list: {normalized}")
+    targets = []
+    next_active_lists = set(active_lists)
+    next_active_lists.add(normalized)
+    for target in _read_aml_targets(normalized):
+      targets.extend(_resolve_goto_targets(target, active_lists=next_active_lists))
+    return targets
+
+  target = _goto_target_for_path(source)
+  print(f"resolved goto: {source} -> {target}")
+  return [target]
 
 
 def _find_enclosing_container(path):
@@ -509,6 +603,10 @@ def _rename_file_in_container(source, target, commit=True, overwrite=False, disp
     _write_container_state_values(container_path, os.path.basename(target), original_name, commit=True, verbose=False)
 
 
+def _regex_subject(path, match_name=False):
+  return os.path.basename(path) if match_name else path
+
+
 def _recursive_rename(args):
   root_path = args.directory if args.directory else "."
   source_pattern = re.compile(args.rename[0])
@@ -522,7 +620,9 @@ def _recursive_rename(args):
     if os.path.basename(path).startswith("#"):
       return
 
-    match = source_pattern.match(path)
+    if getattr(args, "directories_only", False):
+      return
+    match = source_pattern.match(_regex_subject(path, match_name=args.match_name))
     if not match:
       return
 
@@ -550,7 +650,9 @@ def _recursive_containerize(args):
     if any(part.endswith(".amc") for part in parts):
       return
     for pattern in patterns:
-      if pattern.match(path):
+      if getattr(args, "directories_only", False):
+        return
+      if pattern.match(_regex_subject(path, match_name=args.match_name)):
         source = path
         parent = args.directory if args.directory else os.path.dirname(source)
         prefix = "containerizing" if args.commit else "NOT containerizing"
@@ -560,6 +662,8 @@ def _recursive_containerize(args):
   handle_file_tree(root_path, handle_leaf=do)
 def containerize(args):
   commit = args.commit and not args.dry_run
+  if getattr(args, "directories_only", False) and getattr(args, "files_only", False):
+    raise ValueError("--directories-only and --files-only cannot be used together")
 
   if args.rename is not None:
     if args.set_meta is not None:
@@ -612,23 +716,47 @@ def open_paths(args):
 
 def open_string_paths(paths):
   for path in paths:
-    source = os.path.normpath(os.path.abspath(path))
+    source = resolve_path(path)
     for target in _resolve_open_targets(source):
       _open_path(target)
 
 
+def goto_paths(args):
+  goto_string_paths(args.paths)
+
+
+def goto_string_paths(paths):
+  seen = set()
+  for path in paths:
+    source = resolve_path(path)
+    for target in _resolve_goto_targets(source):
+      normalized = os.path.normpath(os.path.abspath(target))
+      if normalized in seen:
+        continue
+      seen.add(normalized)
+      _open_path(target)
+
+
 def create_list(args):
-  sources = [os.path.normpath(os.path.abspath(path)) for path in args.paths]
-  for path in sources:
+  if args.absolute and args.semi_rooted:
+    raise ValueError("--absolute and --semi-rooted cannot be used together")
+
+  resolved_paths = [resolve_path(path) for path in args.paths]
+  for path in resolved_paths:
     if not os.path.exists(path):
       raise ValueError(f"list source path does not exist: {path}")
 
-  output_path = _create_list_output_path(sources, directory=args.directory, list_path=args.list_path)
+  if args.combine:
+    sources = _combined_sources(resolved_paths)
+  else:
+    sources = resolved_paths
+
+  output_path = _create_list_output_path(resolved_paths, directory=args.directory, list_path=args.list_path)
   if os.path.exists(output_path):
     raise ValueError(f"list output already exists: {output_path}")
 
   list_dir = os.path.dirname(output_path)
-  entries = [_aml_entry_for_path(list_dir, path, absolute=args.absolute) for path in sources]
+  entries = [_aml_entry_for_path(list_dir, path, absolute=args.absolute, semi_rooted=args.semi_rooted) for path in sources]
   print(f"creating list: {output_path}")
   with open(output_path, "w") as f:
     for entry in entries:
@@ -636,7 +764,7 @@ def create_list(args):
 
 
 def open_metadata_editor(args):
-  source = os.path.normpath(os.path.abspath(args.path))
+  source = resolve_path(args.path)
   if not os.path.exists(source):
     raise ValueError(f"open-metadata-editor path does not exist: {source}")
 

@@ -361,6 +361,10 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
     print(f"AMC open: {', '.join(paths)}")
     self._run_amc_command(["amc", "--gui", "open", *paths], title="AMC open failed")
 
+  def _run_amc_goto(self, menu, paths):
+    print(f"AMC goto: {', '.join(paths)}")
+    self._run_amc_command(["amc", "--gui", "goto", *paths], title="AMC goto failed")
+
   def _run_amc_open_metadata_editor(self, menu, path):
     print(f"AMC open-metadata-editor: {path}")
     self._run_amc_command(["amc", "--gui", "open-metadata-editor", path], title="AMC open-metadata-editor failed")
@@ -373,16 +377,59 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
     print(f"AMC folderize: {', '.join(paths)}")
     self._run_amc_command(["amc", "--gui", "folderize", *paths], title="AMC folderize failed")
 
+  def _run_amc_create_list(self, menu, paths):
+    print(f"AMC list: {', '.join(paths)}")
+    try:
+      list_directory = self._current_list_directory()
+    except ValueError as ex:
+      self._show_error("AMC create-list failed", str(ex))
+      return
+    command = ["amc", "--gui", "create-list"]
+    command.extend(["--directory", list_directory])
+    command.extend(paths)
+    self._run_amc_command(command, title="AMC create-list failed")
+
+  def _run_amc_create_list_semi_rooted(self, menu, paths):
+    print(f"AMC list (semi-rooted): {', '.join(paths)}")
+    try:
+      list_directory = self._current_list_directory()
+    except ValueError as ex:
+      self._show_error("AMC create-list (semi-rooted) failed", str(ex))
+      return
+    command = ["amc", "--gui", "create-list", "--semi-rooted"]
+    command.extend(["--directory", list_directory])
+    command.extend(paths)
+    self._run_amc_command(command, title="AMC create-list (semi-rooted) failed")
+
+  def _run_amc_create_list_combine(self, menu, paths):
+    print(f"AMC combine lists: {', '.join(paths)}")
+    try:
+      list_directory = self._current_list_directory()
+    except ValueError as ex:
+      self._show_error("AMC combine lists failed", str(ex))
+      return
+    command = ["amc", "--gui", "create-list", "--combine"]
+    command.extend(["--directory", list_directory])
+    command.extend(paths)
+    self._run_amc_command(command, title="AMC combine lists failed")
+
   def _run_amc_rename(self, menu, paths):
     print(f"AMC rename requested: {', '.join(paths)}")
-    command = ["amc", "--gui", "rename", "--prompt", "--commit"]
-    for path in paths:
-      command.extend(["--path", path])
+    command = ["amc", "--gui", "rename", "--commit", *paths]
     self._run_amc_command(command, title="AMC rename failed")
 
   def _run_amc_trash(self, menu, paths):
     print(f"AMC trash: {', '.join(paths)}")
     self._run_amc_command(["amc", "--gui", "trash", *paths], title="AMC trash failed")
+
+  @classmethod
+  def _current_list_directory(cls):
+    if cls._background_path is None:
+      raise ValueError("No background Nautilus directory context is available.")
+    directory = os.path.abspath(cls._background_path)
+    if not os.path.isdir(directory):
+      raise ValueError(f"Background Nautilus directory is invalid: {directory}")
+    return directory
 
   def get_file_items(self, files):
     self._set_file_context(files)
@@ -415,6 +462,14 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
       )
       open_item.connect("activate", self._run_amc_open, open_paths)
       items.append(open_item)
+
+      goto_item = Nautilus.MenuItem(
+        name="AmcMenuExtension::GotoPath",
+        label="AMC goto",
+        tip="Open containing location for selected path",
+      )
+      goto_item.connect("activate", self._run_amc_goto, open_paths)
+      items.append(goto_item)
 
     if len(files) == 1:
       open_path = self._local_path(files[0])
@@ -449,6 +504,30 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
       folderize_item.connect("activate", self._run_amc_folderize, folderize_paths)
       items.append(folderize_item)
 
+      create_list_item = Nautilus.MenuItem(
+        name="AmcMenuExtension::CreateListFiles",
+        label="AMC list",
+        tip="Create an .amcl.st list from selected paths",
+      )
+      create_list_item.connect("activate", self._run_amc_create_list, folderize_paths)
+      items.append(create_list_item)
+
+      create_list_semi_rooted_item = Nautilus.MenuItem(
+        name="AmcMenuExtension::CreateListSemiRootedFiles",
+        label="AMC list (semi-rooted)",
+        tip="Create an .amcl.st list with .../ semi-rooted paths",
+      )
+      create_list_semi_rooted_item.connect("activate", self._run_amc_create_list_semi_rooted, folderize_paths)
+      items.append(create_list_semi_rooted_item)
+
+      combine_lists_item = Nautilus.MenuItem(
+        name="AmcMenuExtension::CreateCombinedListFiles",
+        label="AMC combine lists",
+        tip="Create a combined .amcl.st list from paths and list entries",
+      )
+      combine_lists_item.connect("activate", self._run_amc_create_list_combine, folderize_paths)
+      items.append(combine_lists_item)
+
     return items
 
   def get_background_items(self, current_folder):
@@ -464,7 +543,14 @@ class AmcMenuExtension(GObject.GObject, Nautilus.MenuProvider):
     )
     item.connect("activate", self._run_amc_open, [folder_path])
 
-    items = [item]
+    goto_item = Nautilus.MenuItem(
+      name="AmcMenuExtension::GotoBackgroundPath",
+      label="AMC goto",
+      tip="Open containing location for current folder",
+    )
+    goto_item.connect("activate", self._run_amc_goto, [folder_path])
+
+    items = [item, goto_item]
     metadata_container_path = self._metadata_container_path(folder_path)
     if metadata_container_path is not None:
       metadata_item = Nautilus.MenuItem(
